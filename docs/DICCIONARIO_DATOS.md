@@ -14,6 +14,12 @@
 
 ## Registro de cambios
 
+- **2026-11-30** — Entrega 2 de fotos (migraciones `control_fotos`, `fotos_aviso_cron`): columna
+  `rdc_reportes.sin_fotos_motivo` (texto; motivo de «Sin fotos del día»); función de lectura
+  `fotos_control(p_desde, p_hasta)` (security invoker; por frente y fecha: qué se exigía y cuántos
+  archivos hay); función `puente_lanzar_fotos(jsonb)` y job pg_cron `puente-fotos-aviso-diario`
+  (`10 12 * * *` UTC = 07:10 Lima) que llama a la Edge Function `puente-fotos-aviso`.
+
 - **2026-11-30** — Entrega 1 de fotos/PDF (migración `puente_pdf_cierre_via`): el bucket
   `rdc-fotos` acepta `application/pdf`; nueva categoría `Cierre de vía` en
   `rdc_fotos_envios.categoria`; `puente_carpetas.destino` admite `cierre`;
@@ -555,6 +561,9 @@ nombre real en Teams cuando difiere del frente (ej. excel `VPM - 03` → `VPM-03
 
 ### Jobs pg_cron
 `puente-teams-cada-10-min` (`*/2 * * * *`, el nombre quedó por historia) `puente-teams-resumen-diario` (`0 12 * * *` UTC = 07:00 Lima) y `puente-teams-purga-diaria` (`0 8 * * *` UTC = 03:00 Lima).
+
+### Control de fotos
+`rdc_reportes.sin_fotos_motivo` (text, nulo): motivo escrito por el supervisor cuando no hay fotos ese día; libera la exigencia. `fotos_control(desde, hasta)` devuelve una fila por frente+fecha con reporte Finalizado (`req_redline`, `req_sketch`, `req_cierre`, `n_diarias`, `n_sketch`, `n_redline`, `n_cierre`) más filas «(sin frente)» para envíos sin frente. Exigencias: diarias siempre; sketch si hubo perforación/inyección/malla; redline si `redline`; cierre de vía si `restriccion_acceso`; las correcciones están exentas. Obligatorio desde 2026-12-03 (constante `FECHA_OBLIGATORIO_DESDE` en el frontend); antes solo avisa.
 
 ### Storage y categorías de fotos
 Bucket privado `rdc-fotos`: JPEG/PNG y PDF (≤5 MB por PDF, validado en la app). `rdc_fotos_envios.categoria` ∈ `Fotos RDC`, `Sketch`, `Redlines`, `Cierre de vía` (esta última solo PDF).

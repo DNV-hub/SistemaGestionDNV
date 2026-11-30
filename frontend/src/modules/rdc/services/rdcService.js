@@ -116,6 +116,7 @@ const cabeceraAFila = (r) => ({
   redline_supervisor_id: r.redline ? r.redlineSupervisorId : null,
   redline_descripcion: r.redline ? oNulo(r.redlineDescripcion) : null,
   es_correccion: r.esCorreccion,
+  sin_fotos_motivo: oNulo(r.sinFotosMotivo),
   estado_sharepoint: r.estadoSharepoint,
   sharepoint_nombre_archivo: r.sharepointNombreArchivo,
   sharepoint_enviado_at: r.sharepointEnviadoAt,
@@ -362,6 +363,7 @@ export async function obtenerReporteCompleto(id) {
     redlineSupervisorId: data.redline_supervisor_id,
     redlineDescripcion: data.redline_descripcion,
     esCorreccion: data.es_correccion,
+    sinFotosMotivo: data.sin_fotos_motivo ?? '',
     // Bug real encontrado: esto decía `'enviado'` fijo ("si está en el
     // servidor, por definición llegó"), pero esa razón solo vale para un
     // reporte FINALIZADO — un Borrador también vive en el servidor (se

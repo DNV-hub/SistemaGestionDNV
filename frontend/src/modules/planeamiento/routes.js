@@ -27,6 +27,12 @@ export const planeamientoRoutes = [
         meta: { permiso: 'rdc.ver_propios', rolesExcluidos: ['Almacen'] },
       },
       {
+        path: 'fotos',
+        name: 'planeamiento-fotos',
+        component: () => import('../fotos/views/FotosControlView.vue'),
+        meta: { permiso: 'rdc.ver_todos', rolesExcluidos: ['Almacen', 'Supervisor'] },
+      },
+      {
         path: 'catalogo/:seccion?',
         name: 'planeamiento-catalogo',
         component: () => import('../catalogo/views/CatalogoPlaneamientoView.vue'),

@@ -76,6 +76,7 @@ export function crearBorrador({
     redlineDescripcion: '',
 
     esCorreccion: false,
+    sinFotosMotivo: '',
 
     estadoSupabase: ENVIO.PENDIENTE,
     estadoSharepoint: ENVIO.PENDIENTE,

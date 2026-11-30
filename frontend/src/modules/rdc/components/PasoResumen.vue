@@ -1,10 +1,11 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useRdcStore } from '../store/rdc'
 import { ENVIO, ESTADO } from '../services/rdcDb'
 import { hoyLocal } from '../services/rdcRepository'
 import { explicarErrorSync } from '../services/rdcErrores'
+import { esObligatorio, faltantesFotos, MIN_CARACTERES_MOTIVO, requisitosFotos } from '../../fotos/services/fotosControl'
 import { descargarWorkbook } from '../services/rdcExcel'
 import {
   fmtHm,
@@ -123,6 +124,36 @@ const faltantes = computed(() => {
   return f
 })
 
+// ---------------------------------------------------------------------------
+// Fotos: lo que exige este reporte vs. lo que ya se subió (o está en cola).
+// Los primeros días solo avisa; desde FECHA_OBLIGATORIO_DESDE bloquea. Un
+// reporte de corrección no exige nada, y "Sin fotos del día" con motivo
+// también libera.
+// ---------------------------------------------------------------------------
+const fotosFaltan = ref([])
+const motivoSinFotos = computed(() => (reporte.value.sinFotosMotivo ?? '').trim())
+const sinFotosValido = computed(() => motivoSinFotos.value.length >= MIN_CARACTERES_MOTIVO)
+const sinFotosActivo = ref(!!reporte.value?.sinFotosMotivo)
+const fotosObligatorias = computed(() => esObligatorio(hoyLocal()))
+const fotosBloquean = computed(() => fotosObligatorias.value && fotosFaltan.value.length > 0 && !sinFotosValido.value)
+const fotosAvisan = computed(() => !fotosObligatorias.value && fotosFaltan.value.length > 0 && !sinFotosValido.value)
+
+async function revisarFotos() {
+  if (!reporte.value || reporte.value.estado === ESTADO.FINALIZADO) return
+  fotosFaltan.value = await faltantesFotos(reporte.value)
+}
+onMounted(revisarFotos)
+watch(() => [reporte.value?.frenteId, reporte.value?.fecha, reporte.value?.redline, reporte.value?.restriccionAcceso], revisarFotos)
+const requiereFotos = computed(() => requisitosFotos(reporte.value).length > 0)
+
+function alternarSinFotos() {
+  sinFotosActivo.value = !sinFotosActivo.value
+  if (!sinFotosActivo.value) {
+    reporte.value.sinFotosMotivo = ''
+    rdc.guardar()
+  }
+}
+
 const cerrado = computed(() => reporte.value.estado === ESTADO.FINALIZADO)
 const estadoEnvio = computed(() => {
   const r = reporte.value
@@ -150,7 +181,7 @@ function fechaConfirmada() {
 }
 
 async function terminar() {
-  if (faltantes.value.length) return
+  if (faltantes.value.length || fotosBloquean.value) return
   if (!fechaConfirmada()) return
   enviando.value = true
   try {
@@ -280,11 +311,29 @@ function volverALista() {
       <p v-if="faltantes.length" class="alert alert-red"><i class="ti ti-alert-triangle" /><span>Antes de cerrar falta completar: {{ faltantes.join(', ') }}.</span></p>
 
       <template v-else-if="!cerrado">
+        <div v-if="requiereFotos && (fotosFaltan.length || sinFotosActivo)" class="alert" :class="fotosBloquean ? 'alert-red' : 'alert-amber'" style="margin-bottom: 10px">
+          <i class="ti ti-camera-off" />
+          <span v-if="fotosFaltan.length && !sinFotosValido">
+            <strong>{{ fotosObligatorias ? 'Faltan fotos para poder cerrar:' : 'Aviso — desde el 3 de diciembre será obligatorio subir:' }}</strong>
+            {{ fotosFaltan.map((f) => f.etiqueta).join(', ') }}.
+            Súbelas en <router-link to="/fotos">Fotos</router-link> (si no hay señal, quedan en cola y también cuentan).
+          </span>
+          <span v-else>Se cerrará sin fotos del día. Motivo registrado.</span>
+        </div>
+        <div v-if="requiereFotos" style="margin-bottom: 12px">
+          <label style="display: flex; gap: 8px; align-items: center; font-size: 13px">
+            <input type="checkbox" :checked="sinFotosActivo" @change="alternarSinFotos" />
+            Hoy no hay fotos que subir (sin fotos del día)
+          </label>
+          <textarea v-if="sinFotosActivo" v-model="reporte.sinFotosMotivo" rows="2" style="width: 100%; margin-top: 6px"
+            placeholder="Motivo obligatorio (mínimo 10 letras): por qué no hay fotos" @change="rdc.guardar()" />
+          <small v-if="sinFotosActivo && !sinFotosValido" style="color: var(--red-text)">Escribe el motivo para liberar el cierre.</small>
+        </div>
         <p class="note" style="margin-bottom: 10px">
           Al presionar <strong>Terminado y Enviar</strong> el reporte se guarda en este dispositivo y se manda solo en
           cuanto haya señal — no hace falta que te quedes esperando ni que declares manualmente que estás sin cobertura.
         </p>
-        <button type="button" class="nav-btn primary" :disabled="enviando" @click="terminar">
+        <button type="button" class="nav-btn primary" :disabled="enviando || fotosBloquean" @click="terminar">
           <i class="ti ti-send" />{{ enviando ? 'Guardando…' : 'Terminado y Enviar' }}
         </button>
         <button type="button" class="export-btn" style="width: 100%; justify-content: center; margin-top: 8px" @click="descargar">

@@ -14,6 +14,7 @@ const auth = useAuthStore()
 const TABS = [
   { to: '/planeamiento/frentes', etiqueta: 'Frentes', permiso: 'frentes.ver', excluidos: ['Almacen', 'Supervisor'] },
   { to: '/planeamiento/rdc', etiqueta: 'RDC', permiso: 'rdc.ver_propios', excluidos: ['Almacen'] },
+  { to: '/planeamiento/fotos', etiqueta: 'Fotos', permiso: 'rdc.ver_todos', excluidos: ['Almacen', 'Supervisor'] },
   { to: '/planeamiento/catalogo', etiqueta: 'Catálogo', permiso: 'catalogo.ver', excluidos: ['Almacen'] },
 ]
 // Campo (Supervisor/Residencia) entra a su Reporte diario sin la cabecera de
@@ -25,7 +26,7 @@ const esMovil = useEsMovil()
 const tabs = computed(() => {
   const visibles = TABS.filter((t) => auth.tienePermiso(t.permiso) && !t.excluidos.includes(auth.nombreRol))
   if (!esMovil.value) return visibles
-  const orden = ['/planeamiento/rdc', '/planeamiento/frentes', '/planeamiento/catalogo']
+  const orden = ['/planeamiento/rdc', '/planeamiento/frentes', '/planeamiento/fotos', '/planeamiento/catalogo']
   return [...visibles].sort((a, b) => orden.indexOf(a.to) - orden.indexOf(b.to))
 })
 
