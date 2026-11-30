@@ -17,7 +17,7 @@ import { enviarFotos } from './fotosService'
 //  - "Reintentar" fuerza el envío sin esperar;
 //  - la cola arranca al abrir CUALQUIER pantalla del RDC, no solo Fotos.
 const ESPERA_MINUTOS = [0, 1, 2, 5, 10]
-const CANDADO_MAX_MS = 4 * 60_000
+const CANDADO_MAX_MS = 10 * 60_000
 
 function toca(intentos, ultimoIntentoEn) {
   if (!ultimoIntentoEn) return true

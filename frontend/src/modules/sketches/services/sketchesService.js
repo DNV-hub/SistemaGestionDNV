@@ -50,6 +50,7 @@ export async function obtenerPaginaSketches(frenteNombre, pagina) {
   const fotos = []
   for (const envio of envios.slice(0, ENVIOS_POR_PAGINA)) {
     for (const archivo of envio.archivos ?? []) {
+      if (/\.pdf$/i.test(archivo.path ?? '')) continue // el visor "anterior" solo muestra imágenes
       const { data: blob, error: e } = await supabase.storage.from('rdc-fotos').download(archivo.path)
       if (e) continue // una imagen que no baja no debe tumbar la vista entera
       fotos.push({ nombre: archivo.nombreArchivo, contenidoArchivo: await blobABase64(blob) })

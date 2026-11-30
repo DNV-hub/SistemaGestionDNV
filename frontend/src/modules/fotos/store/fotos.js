@@ -1,14 +1,14 @@
 import { acceptHMRUpdate, defineStore } from 'pinia'
 import { useAuthStore } from '../../../store/auth'
 import { useRdcStore } from '../../rdc/store/rdc'
-import { comprimirImagen, FOTO_TIPOS, nombreArchivoFoto } from '../services/fotosConstantes'
+import { comprimirImagen, FOTO_TIPOS, leerPdf, miniaturaPdf, nombreArchivoFoto, SOLO_PDF, TIPOS_CON_PDF } from '../services/fotosConstantes'
 import { ENVIO } from '../services/fotosDb'
 import * as repo from '../services/fotosRepository'
 import { iniciarSincronizacionAutomatica, sincronizar } from '../services/fotosSync'
 
 let detenerSincronizacion = null
 
-const CATEGORIA_VACIA = () => ({ diarias: [], redline: [], sketch_perf: [], sketch_iny: [], sketch_malla: [] })
+const CATEGORIA_VACIA = () => ({ diarias: [], redline: [], sketch_perf: [], sketch_iny: [], sketch_malla: [], cierre_via: [] })
 
 export const useFotosStore = defineStore('fotos', {
   state: () => ({
@@ -52,17 +52,38 @@ export const useFotosStore = defineStore('fotos', {
       detenerSincronizacion = iniciarSincronizacionAutomatica()
     },
 
+    /** Devuelve la lista de archivos rechazados (con el motivo) para que la
+     * pantalla se lo diga al supervisor en vez de ignorarlos en silencio. */
     async agregarFotos(tipoFoto, files) {
+      const rechazados = []
+      const admitePdf = TIPOS_CON_PDF.includes(tipoFoto)
+      const soloPdf = SOLO_PDF.includes(tipoFoto)
       for (const file of files) {
-        if (!file.type?.startsWith('image/')) continue
-        const id = this.idSiguiente++
-        const previewUrl = URL.createObjectURL(file)
-        // Se comprime AL SELECCIONAR, no al enviar: así "Enviar fotos" solo
-        // tiene que guardar texto (base64) en la cola, sin depender de que
-        // el archivo original siga disponible más tarde.
-        const contenidoArchivo = (await comprimirImagen(file)).split(',')[1]
-        this.seleccion[tipoFoto].push({ id, previewUrl, contenidoArchivo })
+        const nombre = file.name || 'archivo'
+        const esPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name ?? '')
+        const esImagen = !!file.type?.startsWith('image/')
+        if (esPdf && admitePdf) {
+          try {
+            const contenidoArchivo = await leerPdf(file)
+            this.seleccion[tipoFoto].push({ id: this.idSiguiente++, previewUrl: miniaturaPdf(nombre), contenidoArchivo, esPdf: true })
+          } catch (e) {
+            rechazados.push(`${nombre}: ${e.message}`)
+          }
+          continue
+        }
+        if (esImagen && !soloPdf) {
+          const id = this.idSiguiente++
+          const previewUrl = URL.createObjectURL(file)
+          // Se comprime AL SELECCIONAR, no al enviar: así "Enviar fotos" solo
+          // tiene que guardar texto (base64) en la cola, sin depender de que
+          // el archivo original siga disponible más tarde.
+          const contenidoArchivo = (await comprimirImagen(file)).split(',')[1]
+          this.seleccion[tipoFoto].push({ id, previewUrl, contenidoArchivo })
+          continue
+        }
+        rechazados.push(`${nombre}: ${soloPdf ? 'aquí solo se acepta PDF' : esPdf ? 'aquí solo se aceptan fotos' : 'formato no admitido'}`)
       }
+      return rechazados
     },
 
     quitarFoto(tipoFoto, id) {
@@ -86,6 +107,9 @@ export const useFotosStore = defineStore('fotos', {
       const supervisor = (rdc.catalogos?.supervisores ?? []).find((s) => s.usuario_id === auth.perfil?.id)
       const nombre = supervisor?.nombre ?? auth.perfil?.nombre ?? ''
       const frenteNombre = (rdc.catalogos?.frentes ?? []).find((f) => f.id === this.frenteId)?.nombre ?? ''
+      // El catálogo solo trae frentes activos o paralizados: si el frente
+      // guardado ya cerró, el nombre sale vacío y las fotos quedaban sin frente.
+      if (!frenteNombre) throw new Error('El frente elegido ya no está activo. Elige uno activo en el Reporte diario.')
 
       const categorias = Object.keys(this.seleccion).filter((c) => this.seleccion[c].length)
 
@@ -94,8 +118,9 @@ export const useFotosStore = defineStore('fotos', {
         for (const categoria of categorias) {
           const seleccionadas = this.seleccion[categoria]
           const fotos = seleccionadas.map((f, idx) => ({
-            nombreArchivo: nombreArchivoFoto(categoria, idx, { rol: 'Supervisor', nombreSinEspacios: nombre.replace(/\s+/g, ''), frente: frenteNombre, fecha: this.fecha }),
+            nombreArchivo: nombreArchivoFoto(categoria, idx, { rol: 'Supervisor', nombreSinEspacios: nombre.replace(/\s+/g, ''), frente: frenteNombre, fecha: this.fecha }, f.esPdf ? 'pdf' : 'jpg'),
             contenidoArchivo: f.contenidoArchivo,
+            esPdf: !!f.esPdf,
           }))
           const envio = repo.crearEnvio({
             fecha: this.fecha,

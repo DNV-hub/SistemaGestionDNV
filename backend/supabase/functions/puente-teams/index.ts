@@ -153,6 +153,7 @@ function rutaFotos(envio, frente, ctx, prefijo) {
   const fecha = envio.fecha
   if (envio.categoria === 'Sketch') return `${prefijo}Sketchs de campo/${carpetaDe(ctx, 'sketch', frente)}/${fecha}`
   if (envio.categoria === 'Redlines') return `${prefijo}Redlines de campo/${carpetaDe(ctx, 'redline', frente)}/${fecha}`
+  if (envio.categoria === 'Cierre de vía') return `${prefijo}Cierre de vía/${carpetaDe(ctx, 'cierre', frente)}/${fecha}`
   const [a, m] = fecha.split('-')
   // El prefijo es un correlativo desde julio de 2026 (01 Julio … 05 Noviembre), no el número de mes.
   const orden = String((Number(a) - 2026) * 12 + Number(m) - 6).padStart(2, '0')
@@ -173,8 +174,8 @@ async function desplazamiento(envio) {
 function nombreFinal(original, indice, desplaz, frente, envio) {
   let n = original
   if (!(envio.frente_nombre ?? '').trim()) n = n.replace(/^(Sketch|Redline)__/, `$1_${frente}_`)
-  if (/_(\d+)(\.jpe?g)$/i.test(n)) return n.replace(/_(\d+)(\.jpe?g)$/i, (_, k, ext) => `_${Number(k) + desplaz}${ext}`)
-  return desplaz > 0 ? n.replace(/(\.jpe?g)$/i, `_${desplaz + 1}$1`) : n
+  if (/_(\d+)(\.(?:jpe?g|pdf))$/i.test(n)) return n.replace(/_(\d+)(\.(?:jpe?g|pdf))$/i, (_, k, ext) => `_${Number(k) + desplaz}${ext}`)
+  return desplaz > 0 ? n.replace(/(\.(?:jpe?g|pdf))$/i, `_${desplaz + 1}$1`) : n
 }
 
 async function procesarFoto(item, ctx, prefijo, alAvanzar) {
@@ -277,6 +278,27 @@ async function prueba({ tipo, id }) {
   return { ok: true, prueba: true, ...r }
 }
 
+const DIAS_RETENCION = 30
+const PURGA_POR_LOTE = 100
+
+// Borra del almacenamiento los archivos que el puente ya entregó a Teams hace
+// más de DIAS_RETENCION días (solo Fotos RDC y Cierre de vía; ver migración).
+async function purgar() {
+  const { data: pendientes, error } = await sb.rpc('puente_pendientes_purga', { p_dias: DIAS_RETENCION, p_limite: 200 })
+  if (error) throw error
+  let borrados = 0
+  for (const envio of pendientes ?? []) {
+    const rutas = (envio.archivos ?? []).map((a) => a.path).filter(Boolean)
+    for (let i = 0; i < rutas.length; i += PURGA_POR_LOTE) {
+      const { error: e } = await sb.storage.from('rdc-fotos').remove(rutas.slice(i, i + PURGA_POR_LOTE))
+      if (e) throw e
+    }
+    await sb.from('puente_envios').update({ purgado_at: ahoraISO(), updated_at: ahoraISO() }).eq('id', envio.envio_id)
+    borrados += rutas.length
+  }
+  return { ok: true, envios: pendientes?.length ?? 0, archivos: borrados }
+}
+
 async function resumen() {
   const desde = new Date(Date.now() - 24 * 3600_000).toISOString()
   const q = (f) => f(sb.from('puente_envios').select('tipo, destino, ultimo_error, referencia_id, estado', { count: 'exact' }))
@@ -307,6 +329,7 @@ Deno.serve(async (req) => {
   try { cuerpo = await req.json() } catch { /* sin cuerpo */ }
   try {
     if (cuerpo.modo === 'resumen') return json(await resumen())
+    if (cuerpo.modo === 'purgar') return json(await purgar())
     if (cuerpo.modo === 'prueba') return json(await prueba(cuerpo))
     return json(await enviar())
   } catch (e) {

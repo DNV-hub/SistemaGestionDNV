@@ -12,7 +12,7 @@ import { useEsMovil } from '../../../composables/useEsMovil'
 const auth = useAuthStore()
 const esMovil = useEsMovil()
 // Acordeones de Redline y Sketch en celular (cerrados hasta que se usan).
-const abierto = ref({ red: false, ske: false })
+const abierto = ref({ red: false, ske: false, cie: false })
 const alternar = (k) => (abierto.value[k] = !abierto.value[k])
 const rdc = useRdcStore()
 const fotos = useFotosStore()
@@ -74,7 +74,9 @@ const abrirSelector = (clave) => inputsFile[clave]?.click()
 async function alSeleccionar(tipo, event) {
   const files = Array.from(event.target.files || [])
   event.target.value = ''
-  await fotos.agregarFotos(tipo, files)
+  error.value = ''
+  const rechazados = await fotos.agregarFotos(tipo, files)
+  if (rechazados.length) error.value = rechazados.join(' · ')
 }
 
 const contador = (tipo) => fotos.seleccion[tipo].length
@@ -149,13 +151,16 @@ const enviosPorDia = computed(() => {
   return [...grupos.entries()]
     .sort(([a], [b]) => b.localeCompare(a))
     .map(([fecha, envios]) => {
+      // Los PDF no tienen vista previa: se cuentan aparte.
       const imagenes = envios.flatMap((e) =>
-        (e.fotos ?? []).map((f) => ({ nombre: f.nombreArchivo, contenidoArchivo: f.contenidoArchivo, titulo: detalleEnvio(e) })),
+        (e.fotos ?? []).filter((f) => !f.esPdf).map((f) => ({ nombre: f.nombreArchivo, contenidoArchivo: f.contenidoArchivo, titulo: detalleEnvio(e) })),
       )
+      const pdfs = envios.reduce((s, e) => s + (e.fotos ?? []).filter((f) => f.esPdf).length, 0)
       return {
         fecha,
         etiqueta: `${fecha === hoyIso ? 'HOY · ' : ''}${diaMes(fecha).toUpperCase()}`,
         imagenes,
+        pdfs,
         pendientes: envios.filter((e) => e.estado !== ENVIO.ENVIADO).length,
       }
     })
@@ -229,13 +234,13 @@ const enviosPorDia = computed(() => {
               </span>
               <div>
                 <div class="t16">Redline</div>
-                <div class="t13">Opcional · plano con las correcciones en rojo</div>
+                <div class="t13">Opcional · foto o PDF escaneado (mejor calidad)</div>
               </div>
             </div>
             <div class="zona-subida">
-              <input :ref="fijarInputRef('redline')" type="file" accept="image/*" multiple hidden @change="alSeleccionar('redline', $event)" />
+              <input :ref="fijarInputRef('redline')" type="file" accept="image/*,application/pdf" multiple hidden @change="alSeleccionar('redline', $event)" />
               <span>Sube el redline del <b>{{ fechaCompleta(fotos.fecha || hoyIso) }}</b></span>
-              <button type="button" class="gh" @click="abrirSelector('redline')">Subir archivo</button>
+              <button type="button" class="gh" @click="abrirSelector('redline')">Subir foto o PDF</button>
             </div>
             <div v-if="fotos.seleccion.redline.length" class="miniaturas">
               <div v-for="f in fotos.seleccion.redline" :key="f.id" class="miniatura">
@@ -253,7 +258,7 @@ const enviosPorDia = computed(() => {
               </span>
               <div>
                 <div class="t16">Sketch de avance</div>
-                <div class="t13">Opcional · compara con el avance anterior</div>
+                <div class="t13">Opcional · foto o PDF · compara con el anterior</div>
               </div>
             </div>
             <div class="anteriores">
@@ -274,7 +279,7 @@ const enviosPorDia = computed(() => {
                 <span>Sube el sketch de avance del <b>{{ fechaCompleta(fotos.fecha || hoyIso) }}</b></span>
                 <div class="tipos">
                   <template v-for="(t, clave) in TIPOS_SKETCH" :key="clave">
-                    <input :ref="fijarInputRef(clave)" type="file" accept="image/*" multiple hidden @change="alSeleccionar(clave, $event)" />
+                    <input :ref="fijarInputRef(clave)" type="file" accept="image/*,application/pdf" multiple hidden @change="alSeleccionar(clave, $event)" />
                     <button type="button" class="gh" :class="{ con: contador(clave) }" @click="abrirSelector(clave)">{{ t }}<b v-if="contador(clave)">{{ contador(clave) }}</b></button>
                   </template>
                 </div>
@@ -287,6 +292,30 @@ const enviosPorDia = computed(() => {
                   <button type="button" aria-label="Quitar" @click="fotos.quitarFoto(clave, f.id)">×</button>
                 </div>
               </template>
+            </div>
+          </section>
+
+          <!-- CONTROL DE CIERRE DE VÍA -->
+          <section class="sc">
+            <div class="sc-tit">
+              <span class="ic" style="background: rgba(124, 58, 237, 0.16); color: #7c3aed">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h6" /></svg>
+              </span>
+              <div>
+                <div class="t16">Control de cierre de vía</div>
+                <div class="t13">Solo PDF escaneado · máx. 5 MB cada uno</div>
+              </div>
+            </div>
+            <div class="zona-subida">
+              <input :ref="fijarInputRef('cierre_via')" type="file" accept="application/pdf" multiple hidden @change="alSeleccionar('cierre_via', $event)" />
+              <span>Sube el control del <b>{{ fechaCompleta(fotos.fecha || hoyIso) }}</b></span>
+              <button type="button" class="gh" :class="{ con: contador('cierre_via') }" @click="abrirSelector('cierre_via')">Subir PDF<b v-if="contador('cierre_via')">{{ contador('cierre_via') }}</b></button>
+            </div>
+            <div v-if="fotos.seleccion.cierre_via.length" class="miniaturas chicas">
+              <div v-for="f in fotos.seleccion.cierre_via" :key="f.id" class="miniatura">
+                <img :src="f.previewUrl" alt="" />
+                <button type="button" aria-label="Quitar" @click="fotos.quitarFoto('cierre_via', f.id)">×</button>
+              </div>
             </div>
           </section>
         </div>
@@ -306,6 +335,7 @@ const enviosPorDia = computed(() => {
             </div>
             <div class="res-fila"><span>Redline</span><span :class="{ mu: !contador('redline') }" :style="contador('redline') ? 'color:#22a05b' : null">{{ contador('redline') ? 'Listo' : 'Opcional' }}</span></div>
             <div class="res-fila"><span>Sketch de avance</span><span :class="{ mu: !sketchTotal }" :style="sketchTotal ? 'color:#22a05b' : null">{{ sketchTotal ? 'Listo' : 'Opcional' }}</span></div>
+            <div class="res-fila"><span>Cierre de vía</span><span :class="{ mu: !contador('cierre_via') }" :style="contador('cierre_via') ? 'color:#22a05b' : null">{{ contador('cierre_via') ? 'Listo' : 'Opcional' }}</span></div>
           </div>
           <div v-if="error" class="warn"><span>{{ error }}</span></div>
           <div v-if="exito" class="ok"><span>Fotos enviadas correctamente.</span></div>
@@ -342,7 +372,7 @@ const enviosPorDia = computed(() => {
         <section v-for="g in enviosPorDia" :key="g.fecha" class="dia">
           <div class="lab grande">
             {{ g.etiqueta }}
-            <span class="mu suave">· {{ g.imagenes.length }} foto{{ g.imagenes.length === 1 ? '' : 's' }}<template v-if="g.pendientes"> · {{ g.pendientes }} por enviar</template></span>
+            <span class="mu suave">· {{ g.imagenes.length }} foto{{ g.imagenes.length === 1 ? '' : 's' }}<template v-if="g.pdfs"> · {{ g.pdfs }} PDF</template><template v-if="g.pendientes"> · {{ g.pendientes }} por enviar</template></span>
           </div>
           <div class="grid-fotos">
             <button v-for="(im, i) in g.imagenes" :key="i" type="button" class="foto" :title="im.titulo" @click="abrirVisor(g.imagenes, i)">
@@ -422,10 +452,10 @@ const enviosPorDia = computed(() => {
               <span class="fm-chev" :class="{ abierto: abierto.red }" aria-hidden="true">⌄</span>
             </button>
             <div v-if="abierto.red" class="fm-acord-b">
-              <input :ref="fijarInputRef('redline')" type="file" accept="image/*" multiple hidden @change="alSeleccionar('redline', $event)" />
+              <input :ref="fijarInputRef('redline')" type="file" accept="image/*,application/pdf" multiple hidden @change="alSeleccionar('redline', $event)" />
               <div class="zona-subida">
                 <span>Sube el redline del <b>{{ fechaCompleta(fotos.fecha || hoyIso) }}</b></span>
-                <button type="button" class="gh fm-btn" @click="abrirSelector('redline')">Subir archivo</button>
+                <button type="button" class="gh fm-btn" @click="abrirSelector('redline')">Subir foto o PDF</button>
               </div>
               <div v-if="fotos.seleccion.redline.length" class="fm-carrusel">
                 <div v-for="f in fotos.seleccion.redline" :key="f.id" class="miniatura fm-mini">
@@ -464,7 +494,7 @@ const enviosPorDia = computed(() => {
                   <span>Sketch del <b>{{ fechaCompleta(fotos.fecha || hoyIso) }}</b></span>
                   <div class="tipos">
                     <template v-for="(t, clave) in TIPOS_SKETCH" :key="clave">
-                      <input :ref="fijarInputRef(clave)" type="file" accept="image/*" multiple hidden @change="alSeleccionar(clave, $event)" />
+                      <input :ref="fijarInputRef(clave)" type="file" accept="image/*,application/pdf" multiple hidden @change="alSeleccionar(clave, $event)" />
                       <button type="button" class="gh fm-btn" :class="{ con: contador(clave) }" @click="abrirSelector(clave)">{{ t }}<b v-if="contador(clave)">{{ contador(clave) }}</b></button>
                     </template>
                   </div>
@@ -477,6 +507,31 @@ const enviosPorDia = computed(() => {
                     <button type="button" aria-label="Quitar" @click="fotos.quitarFoto(clave, f.id)">×</button>
                   </div>
                 </template>
+              </div>
+            </div>
+          </section>
+
+          <!-- Control de cierre de vía -->
+          <section class="fm-acord">
+            <button type="button" class="fm-acord-h" :aria-expanded="abierto.cie" @click="alternar('cie')">
+              <span class="ic" style="background: rgba(124, 58, 237, 0.16); color: #7c3aed; width: 36px; height: 36px">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h6" /></svg>
+              </span>
+              <span class="fm-acord-t"><b>Control de cierre de vía</b><span>Solo PDF · máx. 5 MB</span></span>
+              <span class="fm-pill" :class="{ ok: contador('cierre_via') }">{{ contador('cierre_via') ? 'Cargado' : 'Sin cargar' }}</span>
+              <span class="fm-chev" :class="{ abierto: abierto.cie }" aria-hidden="true">⌄</span>
+            </button>
+            <div v-if="abierto.cie" class="fm-acord-b">
+              <input :ref="fijarInputRef('cierre_via')" type="file" accept="application/pdf" multiple hidden @change="alSeleccionar('cierre_via', $event)" />
+              <div class="zona-subida">
+                <span>Control del <b>{{ fechaCompleta(fotos.fecha || hoyIso) }}</b></span>
+                <button type="button" class="gh fm-btn" @click="abrirSelector('cierre_via')">Subir PDF</button>
+              </div>
+              <div v-if="fotos.seleccion.cierre_via.length" class="fm-carrusel">
+                <div v-for="f in fotos.seleccion.cierre_via" :key="f.id" class="miniatura fm-mini">
+                  <img :src="f.previewUrl" alt="" />
+                  <button type="button" aria-label="Quitar" @click="fotos.quitarFoto('cierre_via', f.id)">×</button>
+                </div>
               </div>
             </div>
           </section>
@@ -514,7 +569,7 @@ const enviosPorDia = computed(() => {
           </template>
         </section>
         <section v-for="g in enviosPorDia" :key="g.fecha" class="fm-dia">
-          <div class="lab">{{ g.etiqueta }} · {{ g.imagenes.length }} FOTO{{ g.imagenes.length === 1 ? '' : 'S' }}</div>
+          <div class="lab">{{ g.etiqueta }} · {{ g.imagenes.length }} FOTO{{ g.imagenes.length === 1 ? '' : 'S' }}<template v-if="g.pdfs"> · {{ g.pdfs }} PDF</template></div>
           <div class="fm-grid3">
             <button v-for="(im, i) in g.imagenes" :key="i" type="button" class="foto" :title="im.titulo" @click="abrirVisor(g.imagenes, i)">
               <img :src="`data:image/jpeg;base64,${im.contenidoArchivo}`" alt="" />

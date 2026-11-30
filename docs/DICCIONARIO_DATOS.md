@@ -14,6 +14,12 @@
 
 ## Registro de cambios
 
+- **2026-11-30** — Entrega 1 de fotos/PDF (migración `puente_pdf_cierre_via`): el bucket
+  `rdc-fotos` acepta `application/pdf`; nueva categoría `Cierre de vía` en
+  `rdc_fotos_envios.categoria`; `puente_carpetas.destino` admite `cierre`;
+  `puente_envios.purgado_at`; función `puente_pendientes_purga`; job
+  `puente-teams-purga-diaria`.
+
 - **2026-11-30** — Puente automático a Teams (migraciones `puente_teams`,
   `puente_lanzar_cuerpo`, `puente_cron`): tablas `puente_envios` y `puente_carpetas`,
   funciones `puente_validar_clave`, `puente_registrar_nuevos`, `puente_lanzar`, y dos
@@ -533,20 +539,25 @@ Solo ids y fechas; nunca guarda el contenido de los archivos. RLS activa sin pol
 | archivos_total / archivos_enviados | int | avance si el envío se parte en varios correos |
 | intentos, ultimo_error, proximo_intento | | reintentos con espera creciente (máx. 8) |
 | enviado_at, created_at, updated_at | timestamptz | |
+| purgado_at | timestamptz | cuándo se borraron del bucket los archivos de este envío (solo `Fotos RDC` y `Cierre de vía`, a los 30 días de enviados; Sketch y Redline no se purgan) |
 
 Índice `puente_envios_pendientes (estado, proximo_intento)`.
 
 ### `puente_carpetas`
-PK `(destino, frente_nombre)`; `destino` ∈ `excel|fotos|sketch|redline`; `carpeta` es el
+PK `(destino, frente_nombre)`; `destino` ∈ `excel|fotos|sketch|redline|cierre`; `carpeta` es el
 nombre real en Teams cuando difiere del frente (ej. excel `VPM - 03` → `VPM-03`).
 
 ### Funciones
 - `puente_validar_clave(text)` — compara con el secreto `puente_clave` de Vault (solo service_role).
 - `puente_registrar_nuevos()` — crea filas `pendiente` para reportes Finalizados y envíos de fotos nuevos.
-- `puente_lanzar(jsonb)` — llama por pg_net a la Edge Function (modos `enviar`, `resumen`, `prueba`).
+- `puente_lanzar(jsonb)` — llama por pg_net a la Edge Function (modos `enviar`, `resumen`, `prueba`, `purgar`).
+- `puente_pendientes_purga(p_dias, p_limite)` — envíos `Fotos RDC`/`Cierre de vía` ya enviados hace más de `p_dias` y sin `purgado_at` (solo service_role).
 
 ### Jobs pg_cron
-`puente-teams-cada-10-min` (`*/10 * * * *`) y `puente-teams-resumen-diario` (`0 12 * * *` UTC = 07:00 Lima).
+`puente-teams-cada-10-min` (`*/10 * * * *`) `puente-teams-resumen-diario` (`0 12 * * *` UTC = 07:00 Lima) y `puente-teams-purga-diaria` (`0 8 * * *` UTC = 03:00 Lima).
+
+### Storage y categorías de fotos
+Bucket privado `rdc-fotos`: JPEG/PNG y PDF (≤5 MB por PDF, validado en la app). `rdc_fotos_envios.categoria` ∈ `Fotos RDC`, `Sketch`, `Redlines`, `Cierre de vía` (esta última solo PDF).
 
 
 ## Funciones RPC relevantes (capa de negocio)
