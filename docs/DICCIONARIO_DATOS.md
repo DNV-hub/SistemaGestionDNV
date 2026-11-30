@@ -554,7 +554,7 @@ nombre real en Teams cuando difiere del frente (ej. excel `VPM - 03` → `VPM-03
 - `puente_pendientes_purga(p_dias, p_limite)` — envíos `Fotos RDC`/`Cierre de vía` ya enviados hace más de `p_dias` y sin `purgado_at` (solo service_role).
 
 ### Jobs pg_cron
-`puente-teams-cada-10-min` (`*/10 * * * *`) `puente-teams-resumen-diario` (`0 12 * * *` UTC = 07:00 Lima) y `puente-teams-purga-diaria` (`0 8 * * *` UTC = 03:00 Lima).
+`puente-teams-cada-10-min` (`*/2 * * * *`, el nombre quedó por historia) `puente-teams-resumen-diario` (`0 12 * * *` UTC = 07:00 Lima) y `puente-teams-purga-diaria` (`0 8 * * *` UTC = 03:00 Lima).
 
 ### Storage y categorías de fotos
 Bucket privado `rdc-fotos`: JPEG/PNG y PDF (≤5 MB por PDF, validado en la app). `rdc_fotos_envios.categoria` ∈ `Fotos RDC`, `Sketch`, `Redlines`, `Cierre de vía` (esta última solo PDF).
