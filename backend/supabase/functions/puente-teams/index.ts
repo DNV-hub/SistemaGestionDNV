@@ -154,7 +154,9 @@ function rutaFotos(envio, frente, ctx, prefijo) {
   if (envio.categoria === 'Sketch') return `${prefijo}Sketchs de campo/${carpetaDe(ctx, 'sketch', frente)}/${fecha}`
   if (envio.categoria === 'Redlines') return `${prefijo}Redlines de campo/${carpetaDe(ctx, 'redline', frente)}/${fecha}`
   const [a, m] = fecha.split('-')
-  return `${prefijo}Fotos RDC/${m} ${MESES[Number(m) - 1]} ${a}/${fecha}/${carpetaDe(ctx, 'fotos', frente)}`
+  // El prefijo es un correlativo desde julio de 2026 (01 Julio … 05 Noviembre), no el número de mes.
+  const orden = String((Number(a) - 2026) * 12 + Number(m) - 6).padStart(2, '0')
+  return `${prefijo}Fotos RDC/${orden} ${MESES[Number(m) - 1]} ${a}/${fecha}/${carpetaDe(ctx, 'fotos', frente)}`
 }
 
 /** Los envíos del mismo día/usuario/tipo numeraban todos desde _1 y el flujo
