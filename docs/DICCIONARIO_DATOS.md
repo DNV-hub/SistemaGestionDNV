@@ -1,6 +1,6 @@
 # Diccionario de datos — Sistema de Gestión DNV
 
-> **Última actualización: 2026-10-06 (tarde)**
+> **Última actualización: 2026-11-30**
 > Generado por introspección directa del esquema `public` del único proyecto Supabase
 > (producción — no hay entorno de desarrollo separado). Pensado para que un agente de
 > IA entienda el modelo de datos real sin tener que leer migración por migración.
@@ -13,6 +13,11 @@
 > confiable como fuente del esquema actual.
 
 ## Registro de cambios
+
+- **2026-11-30** — Puente automático a Teams (migraciones `puente_teams`,
+  `puente_lanzar_cuerpo`, `puente_cron`): tablas `puente_envios` y `puente_carpetas`,
+  funciones `puente_validar_clave`, `puente_registrar_nuevos`, `puente_lanzar`, y dos
+  jobs de pg_cron. Ver sección «Puente a Teams».
 
 - **2026-10-05** — Creación inicial. Relevadas 44 tablas del esquema `public`
   (columnas, foreign keys, primary keys, checks, índices únicos) + ~45 funciones
@@ -511,6 +516,38 @@ en el celular.
 - `motivo` es obligatorio si `estado IN ('corregido','ignorado')` (CHECK).
 
 ---
+
+## Puente a Teams (pg_cron → Edge Function `puente-teams` → correo → Power Automate → SharePoint)
+
+Solo ids y fechas; nunca guarda el contenido de los archivos. RLS activa sin políticas
+(solo `service_role`).
+
+### `puente_envios`
+| Columna | Tipo | Notas |
+|---|---|---|
+| id | uuid PK | |
+| tipo | text | `excel` (rdc_reportes.id) · `foto` (rdc_fotos_envios.id) |
+| referencia_id | uuid | sin FK a propósito; único con `tipo` |
+| estado | text | `pendiente`, `enviado`, `error`, `omitido`, `revisar` |
+| destino | text | ruta relativa dentro de «06 Reportes llenados de campo» |
+| archivos_total / archivos_enviados | int | avance si el envío se parte en varios correos |
+| intentos, ultimo_error, proximo_intento | | reintentos con espera creciente (máx. 8) |
+| enviado_at, created_at, updated_at | timestamptz | |
+
+Índice `puente_envios_pendientes (estado, proximo_intento)`.
+
+### `puente_carpetas`
+PK `(destino, frente_nombre)`; `destino` ∈ `excel|fotos|sketch|redline`; `carpeta` es el
+nombre real en Teams cuando difiere del frente (ej. excel `VPM - 03` → `VPM-03`).
+
+### Funciones
+- `puente_validar_clave(text)` — compara con el secreto `puente_clave` de Vault (solo service_role).
+- `puente_registrar_nuevos()` — crea filas `pendiente` para reportes Finalizados y envíos de fotos nuevos.
+- `puente_lanzar(jsonb)` — llama por pg_net a la Edge Function (modos `enviar`, `resumen`, `prueba`).
+
+### Jobs pg_cron
+`puente-teams-cada-10-min` (`*/10 * * * *`) y `puente-teams-resumen-diario` (`0 12 * * *` UTC = 07:00 Lima).
+
 
 ## Funciones RPC relevantes (capa de negocio)
 
